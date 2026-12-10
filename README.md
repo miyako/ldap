@@ -728,20 +728,18 @@ then publishes only the literal validated asset list.
 
 ## Icons
 
-This component's artwork is supplied as `assets/icon-source.png` (a real
-1024×1024 RGBA PNG); without it, `assets/icon-source.svg` is rendered instead.
-Resources `logo.png` must equal that PNG, and `logo.svg` is a **64×64 SVG embedding a PNG data URI**
-whose decoded bytes equal `logo.png`. The convention is **PNG-in-SVG**, not the
-reverse (verified across all three inspirations).
+The component's artwork source is `assets/logo.png`: a non-interlaced
+512×512 8-bit RGBA PNG (ancillary chunks such as `sRGB`/`eXIf` are allowed).
+`assets/logo.svg` and the component `Resources/` copies are derived from it —
+a 64×64 SVG embedding the byte-identical PNG data URI (**PNG-in-SVG**, not the
+reverse). `assets/logo-source.png` keeps the original high-resolution artwork.
 
 ```sh
 python3 scripts/generate_icons.py
 python3 scripts/generate_icons.py --check
 ```
 
-Regenerate both icons together. The dependency-free renderer supports this
-original rectangle/polygon artwork; unsupported elements fail explicitly.
-Use a pinned real SVG rasterizer for richer artwork, never rename SVG to PNG.
+Regenerate both icons together; never rename SVG to PNG.
 
 ## Remarks and validation limitations
 

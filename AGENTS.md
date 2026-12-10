@@ -804,10 +804,12 @@ cross-build or optional skipped workflow as passed.
 
 ## 8. Icons, licensing and optional signing
 
-Edit original `assets/icon-source.svg` within the supported rectangle/polygon
-renderer; regenerate **both** Resources icons. `logo.png` is real RGBA PNG and
-`logo.svg` embeds its byte-identical PNG data URI: **PNG-in-SVG**, not the reverse.
-For arbitrary artwork use a pinned real SVG rasterizer. Never rename SVG to PNG.
+The logo artwork source is `assets/logo.png`: a non-interlaced 512x512 8-bit
+RGBA PNG (ancillary chunks such as `sRGB`/`eXIf` are allowed). `assets/logo.svg`
+is derived from it — a 64x64 SVG with one `<image>` whose data URI is the
+byte-identical PNG: **PNG-in-SVG**, not the reverse. `scripts/generate_icons.py`
+copies `logo.png`/`logo.svg` into `component/<name>/Resources/`; never hand-edit
+those generated copies or rename SVG to PNG.
 
 The scaffold is MIT; retain its copyright/license. Review all bundled tools,
 static libraries and language runtimes separately and include required notices
