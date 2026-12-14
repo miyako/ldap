@@ -84,6 +84,22 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "names"):
             workflow_contract.validate(self.root)
 
+    def test_canary_mutations_are_rejected(self):
+        cases = [
+            ("name", lambda d: d.update(name="Other")),
+            ("trigger", lambda d: d["on"].update(push={"branches": ["**"]})),
+            ("guard", lambda d: d["jobs"]["build"].update(**{"if": "true"})),
+            ("verify-guard", lambda d: d["jobs"]["verify"].update(**{"if": "true"})),
+            ("jobs", lambda d: d["jobs"].pop("verify")),
+            ("pinned-service", lambda d: d["jobs"]["sign"].update(
+                uses="miyako/4d-windows-signing/.github/workflows/sign-windows.yml@main")),
+        ]
+        for label, action in cases:
+            with self.subTest(label=label):
+                self.mutate("windows-signing", action)
+                with self.assertRaises(ValueError):
+                    workflow_contract.validate(self.root)
+
     def test_duplicate_yaml_and_configuration_keys_are_rejected(self):
         path = self.root / ".github/workflows/ci.yml"
         text = path.read_text()
@@ -115,6 +131,26 @@ class WorkflowTests(unittest.TestCase):
             ("publish", lambda d: d["jobs"]["compile"].update(env={"LEAK": "${{ secrets.KEYCHAIN_PASSWORD }}"})),
             ("ci", lambda d: d["jobs"]["configuration"]["steps"].append({"run": "gh secret set NAME"})),
             ("ci", lambda d: d["jobs"]["configuration"]["steps"].append({"run": "gh release create 1.0.0"})),
+            ("publish", lambda d: d["jobs"]["sign-windows"].update(
+                uses="miyako/4d-windows-signing/.github/workflows/sign-windows.yml@main")),
+            ("publish", lambda d: d["jobs"]["sign-windows"]["with"].update(
+                {"unsigned-artifact-id": "literal-id"})),
+            ("publish", lambda d: d["jobs"]["sign-windows"].update(
+                permissions={"contents": "write", "actions": "read", "id-token": "write"})),
+            ("ci", lambda d: d["jobs"]["native"]["steps"].remove(next(
+                s for s in d["jobs"]["native"]["steps"]
+                if s.get("with", {}).get("name", "").startswith("windows-unsigned-")))),
+            ("ci", lambda d: next(
+                s for s in d["jobs"]["native"]["steps"]
+                if s.get("with", {}).get("name", "").startswith("windows-unsigned-")
+            )["with"].update({"compression-level": 6})),
+            ("ci", lambda d: d["on"]["workflow_call"].update(outputs={})),
+            ("publish", lambda d: d["jobs"]["compile"]["steps"].remove(next(
+                s for s in d["jobs"]["compile"]["steps"]
+                if "stage_signed_windows.py" in s.get("run", "")))),
+            ("publish", lambda d: d["jobs"]["compile"]["steps"].remove(next(
+                s for s in d["jobs"]["compile"]["steps"]
+                if s.get("with", {}).get("name") == "cli-windows-x64-signed"))),
         ]
         original = {name: (self.root / ".github/workflows" / (name + ".yml")).read_text()
                     for name in ("ci", "publish")}

@@ -14,6 +14,16 @@ SECRETS = {
     "KEYCHAIN_PASSWORD", "NOTARYTOOL_APPLE_ID", "NOTARYTOOL_TEAM_ID",
     "NOTARYTOOL_PASSWORD", "CODESIGN_APPLE_ID",
 }
+WINDOWS_SIGNING_WORKFLOW = (
+    "miyako/4d-windows-signing/.github/workflows/sign-windows.yml"
+    "@64b109de5473650452815bffe045dc2006abfaf4"
+)
+WINDOWS_SIGNING_WITH = {
+    "unsigned-artifact-id": "${{ needs.native.outputs.windows-unsigned-artifact-id }}",
+    "unsigned-artifact-digest": "${{ needs.native.outputs.windows-unsigned-artifact-digest }}",
+}
+WINDOWS_SIGNING_PERMISSIONS = {"contents": "read", "actions": "read", "id-token": "write"}
+UNSIGNED_UPLOAD = "windows-unsigned-${{ github.run_id }}-${{ github.run_attempt }}"
 COMMANDS = {
     "workflow_contract.py": "python scripts/workflow_contract.py",
     "generate_icons.py": "python scripts/generate_icons.py --check",
@@ -161,16 +171,43 @@ def validate(root=ROOT):
     configuration(root)
     folder = root / ".github/workflows"
     require(folder.is_dir() and not folder.is_symlink(), "missing workflow directory")
-    require({p.name for p in folder.iterdir()} == {"ci.yml", "publish.yml"},
-            "exactly ci.yml and publish.yml are required")
+    require({p.name for p in folder.iterdir()} == {"ci.yml", "publish.yml", "windows-signing.yml"},
+            "exactly ci.yml, publish.yml and windows-signing.yml are required")
     documents = {name: yaml_document(regular(root, ".github/workflows/" + name + ".yml"))
                  for name in ("ci", "publish")}
+    canary = yaml_document(regular(root, ".github/workflows/windows-signing.yml"))
     ci, publish = documents["ci"], documents["publish"]
     require(ci.get("name") == "CI" and publish.get("name") == "Publish", "workflow names must be CI/Publish")
+    require(canary.get("name") == "Windows signing canary", "unexpected canary workflow name")
+    require(canary.get("on") == {"workflow_dispatch": None}, "canary must be manual dispatch only")
+    require(canary.get("permissions") == {} and canary.get("concurrency", {}).get("cancel-in-progress") is False,
+            "canary must be least privileged and non-cancelling")
+    canary_guard = (f"github.repository == 'miyako/ldap' && github.repository_id == '1453251600' && "
+                    f"github.repository_owner_id == '1725068' && github.ref == 'refs/heads/main'")
+    canary_jobs = canary.get("jobs") or {}
+    require(set(canary_jobs) == {"build", "sign", "verify"}, "unexpected canary job graph")
+    for job_name, job in canary_jobs.items():
+        if job_name == "verify":
+            require("if" not in job and job.get("needs") == ["build", "sign"],
+                    "canary verify must follow both build and sign")
+        else:
+            require(job.get("if") == canary_guard, "canary jobs must be gated to the exact main repository")
+    require(canary_jobs["sign"].get("uses") == WINDOWS_SIGNING_WORKFLOW,
+            "canary must call the pinned central signing workflow")
     ci_trigger = ci.get("on")
     require(isinstance(ci_trigger, dict), "CI triggers must be an object")
     reusable = ci_trigger.get("workflow_call")
-    require(isinstance(reusable, dict) and set(reusable) == {"inputs"}, "unexpected reusable CI fields")
+    require(isinstance(reusable, dict) and set(reusable) <= {"inputs", "outputs"}
+            and "inputs" in reusable, "unexpected reusable CI fields")
+    if "outputs" in reusable:
+        require(reusable["outputs"] == {
+            "windows-unsigned-artifact-id": {
+                "description": "upload-artifact ID of the raw unsigned Windows executable",
+                "value": "${{ jobs.native.outputs.windows-unsigned-artifact-id }}"},
+            "windows-unsigned-artifact-digest": {
+                "description": "upload-artifact SHA-256 digest of the raw unsigned Windows executable",
+                "value": "${{ jobs.native.outputs.windows-unsigned-artifact-digest }}"}},
+            "reusable CI outputs must forward the unsigned Windows artifact identity")
     calls = reusable["inputs"]
     require(isinstance(calls, dict) and all(isinstance(value, dict) for value in calls.values()),
             "reusable CI inputs must be objects")
@@ -199,7 +236,8 @@ def validate(root=ROOT):
             "Publish must not cancel an active publication")
     expected_jobs = {
         "ci": {"configuration": None, "native": "configuration", "assembly": ["configuration", "native"]},
-        "publish": {"version": None, "native": "version", "compile": ["version", "native"],
+        "publish": {"version": None, "native": "version", "sign-windows": ["version", "native"],
+                    "compile": ["version", "native", "sign-windows"],
                     "publish": ["version", "compile"]},
     }
     for name, document in documents.items():
@@ -208,8 +246,12 @@ def validate(root=ROOT):
         require(set(jobs) == set(expected_jobs[name]), "unsupported job graph: " + name)
         for job_name, job in jobs.items():
             require(job.get("needs") == expected_jobs[name][job_name], "missing mandatory job dependency")
-            permissions = {"contents": "write"} if name == "publish" and job_name in {"version", "publish"} else None
-            require(job.get("permissions") == permissions, "unexpected job write permission")
+            if name == "publish" and job_name == "sign-windows":
+                require(job.get("permissions") == WINDOWS_SIGNING_PERMISSIONS,
+                        "central signing job must use the exact least-privilege permissions")
+            else:
+                permissions = {"contents": "write"} if name == "publish" and job_name in {"version", "publish"} else None
+                require(job.get("permissions") == permissions, "unexpected job write permission")
             require(name != "publish" or "if" not in job, "Publish jobs cannot bypass acceptance")
             require("continue-on-error" not in job, "job failure bypass prohibited")
             for step in job.get("steps", []):
@@ -222,6 +264,10 @@ def validate(root=ROOT):
     require(native.get("uses") == "./.github/workflows/ci.yml"
             and native.get("with") == {"source_sha": "${{ needs.version.outputs.source_sha }}", "release_call": True},
             "Publish must reuse CI at the version SHA without duplicate host acceptance")
+    sign_windows = publish["jobs"]["sign-windows"]
+    require(sign_windows.get("uses") == WINDOWS_SIGNING_WORKFLOW
+            and sign_windows.get("with") == WINDOWS_SIGNING_WITH,
+            "Publish must sign the Windows CLI through the pinned central service")
 
     def command(job, needle, condition=None):
         steps = job["steps"]
@@ -258,6 +304,7 @@ def validate(root=ROOT):
             and compile_job["env"].get("RELEASE_TAG") == "${{ needs.version.outputs.release_tag }}",
             "compiler/signing environment must use the version SHA/tag")
     command(compile_job, "ci_config.py validate")
+    command(compile_job, "stage_signed_windows.py")
     command(compile_job, "ci_config.py download-tool4d")
     acceptance = [step for step in compile_job["steps"] if "scripts/accept_hosted.py" in step.get("run", "")]
     require(len(acceptance) == 2, "require separate unsigned/signed acceptance branches")
@@ -319,9 +366,25 @@ def validate(root=ROOT):
     require(host.get("if") == optional, "CI host acceptance must remain opt-in and nonduplicated")
     invocation(host, 'python scripts/accept_hosted.py --repository "$GITHUB_REPOSITORY" '
                      '--tool4d .tools/tool4d.app/Contents/MacOS/tool4d', "CI package acceptance")
+    unsigned = [step for step in native_job["steps"]
+                if step.get("uses", "").startswith("actions/upload-artifact@")
+                and step.get("with", {}).get("name") == UNSIGNED_UPLOAD]
+    require(len(unsigned) == 1, "CI must upload exactly one raw unsigned Windows executable artifact")
+    step = unsigned[0]
+    require(step.get("id") == "unsigned-windows"
+            and step.get("if") == "matrix.target == 'windows-x64'"
+            and step["with"].get("path") == "build/windows-x64/ldap.exe"
+            and step["with"].get("compression-level") == 0
+            and step["with"].get("retention-days") == 1
+            and step["with"].get("if-no-files-found") == "error",
+            "unsigned Windows upload must stage exactly the raw executable for the central service")
+    require(native_job.get("outputs") == {
+                "windows-unsigned-artifact-id": "${{ steps.unsigned-windows.outputs.artifact-id }}",
+                "windows-unsigned-artifact-digest": "${{ steps.unsigned-windows.outputs.artifact-digest }}"},
+            "native job must expose the unsigned artifact identity to the central service")
     for name, job, artifacts in (
         ("ci", ci["jobs"]["assembly"], {"component-resources", "compiled-component", "component-acceptance-diagnostics"}),
-        ("publish", compile_job, {"compiled-release", "release-acceptance-diagnostics"}),
+        ("publish", compile_job, {"compiled-release", "cli-windows-x64-signed", "release-acceptance-diagnostics"}),
     ):
         uploads = {step["with"]["name"]: step for step in job["steps"]
                    if step.get("uses") == "actions/upload-artifact@v4"}
@@ -329,6 +392,12 @@ def validate(root=ROOT):
         for artifact, step in uploads.items():
             if artifact.endswith("diagnostics"):
                 require(step.get("if", "").startswith("always()"), "diagnostics must survive failure")
+            elif artifact == "cli-windows-x64-signed":
+                require(step.get("with", {}).get("if-no-files-found") == "error"
+                        and "build/windows-x64/ldap.exe" in step["with"]["path"]
+                        and "build/windows-x64/ldap.exe.signing-evidence.json" in step["with"]["path"]
+                        and "build/windows-x64/build-manifest.json" in step["with"]["path"],
+                        "signed Windows diagnostics must retain the staged executable and evidence")
             elif artifact != "component-resources":
                 require("dist/*.zip" in step["with"]["path"]
                         and "dist/*.acceptance.json" in step["with"]["path"]
@@ -348,7 +417,8 @@ def validate(root=ROOT):
                 "install pinned parser before contract validation")
     for helper in ("workflow_contract.py", "bump_release.py", "ci_config.py", "build_cli.py",
                    "accept_hosted.py", "sign_release.py", "release_assets.py", "release_ref.py",
-                   "set-release-secrets.sh"):
+                   "set-release-secrets.sh", "verify_signed_windows_artifact.py",
+                   "stage_signed_windows.py"):
         regular(root, "scripts/" + helper)
     if (root / "release-policy.json").exists():
         regular(root, "release-policy.json")

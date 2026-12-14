@@ -151,7 +151,7 @@ class ReleaseRefTests(unittest.TestCase):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         release = (ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8")
         self.assertEqual(sorted(path.name for path in (ROOT / ".github/workflows").iterdir()),
-                         ["ci.yml", "publish.yml"])
+                         ["ci.yml", "publish.yml", "windows-signing.yml"])
         self.assertTrue(ci.startswith("name: CI\n"))
         self.assertTrue(release.startswith("name: Publish\n"))
         self.assertIn("branches: ['**']", ci)
