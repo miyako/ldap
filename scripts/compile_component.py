@@ -11,7 +11,7 @@ import hashlib
 
 # Repository-root files bound into the compile inputs. Anything that rebuilds a
 # package elsewhere (sign_release.prepare_payload) must copy the same files.
-ROOT_INPUTS = ("template.json", "package.json", "LICENSE")
+ROOT_INPUTS = ("template.json", "package.json", "LICENSE", "Info.plist")
 OPTIONAL_ROOT_INPUTS = ("workflow-contract.json",)
 
 
