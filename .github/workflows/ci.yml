@@ -1,8 +1,5 @@
 name: CI
 on:
-  push:
-    branches: ['**']
-  pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -29,7 +26,7 @@ jobs:
   configuration:
     runs-on: ubuntu-24.04
     outputs:
-      matrix: ${{ steps.configuration.outputs.matrix }}
+      matrix: ${{ steps.self_hosted_matrix.outputs.matrix }}
       initialized: ${{ steps.configuration.outputs.initialized }}
       language: ${{ steps.configuration.outputs.language }}
     steps:
@@ -52,6 +49,11 @@ jobs:
       - name: Read configured native matrix
         id: configuration
         run: python scripts/ci_config.py matrix
+      - name: Route macOS legs to the temporary ldap runner
+        id: self_hosted_matrix
+        env:
+          CONFIGURED_MATRIX: ${{ steps.configuration.outputs.matrix }}
+        run: python3 -c 'import json,os; m=json.loads(os.environ["CONFIGURED_MATRIX"]); mac=[i for i in m["include"] if i["runner"].startswith("macos-")]; assert len(mac)==2; [i.__setitem__("runner","ldap-macos") for i in mac]; open(os.environ["GITHUB_OUTPUT"],"a").write("matrix="+json.dumps(m,separators=(",",":"))+"\n")'
 
   native:
     needs: configuration
@@ -72,8 +74,12 @@ jobs:
         with:
           ref: ${{ inputs.source_sha || github.sha }}
       - uses: actions/setup-python@v5
+        if: matrix.runner != 'ldap-macos'
         with:
           python-version: '3.12'
+      - name: Use system Python on the temporary self-hosted runner
+        if: matrix.runner == 'ldap-macos'
+        run: echo "/Library/Frameworks/Python.framework/Versions/3.12/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-go@v5
         if: matrix.language == 'go'
         with:
@@ -113,14 +119,13 @@ jobs:
   assembly:
     needs: [configuration, native]
     if: needs.configuration.outputs.initialized == 'true'
-    runs-on: macos-15
+    runs-on: [self-hosted, ldap-macos]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_sha || github.sha }}
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      - name: Use system Python on the temporary self-hosted runner
+        run: echo "/Library/Frameworks/Python.framework/Versions/3.12/bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@v4
         with:
           name: cli-macos-x64
