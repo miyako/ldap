@@ -49,11 +49,11 @@ jobs:
       - name: Read configured native matrix
         id: configuration
         run: python scripts/ci_config.py matrix
-      - name: Route macOS legs to the temporary ldap runner
+      - name: Route arm64 macOS leg to the temporary ldap runner
         id: self_hosted_matrix
         env:
           CONFIGURED_MATRIX: ${{ steps.configuration.outputs.matrix }}
-        run: python3 -c 'import json,os; m=json.loads(os.environ["CONFIGURED_MATRIX"]); mac=[i for i in m["include"] if i["runner"].startswith("macos-")]; assert len(mac)==2; [i.__setitem__("runner","ldap-macos") for i in mac]; open(os.environ["GITHUB_OUTPUT"],"a").write("matrix="+json.dumps(m,separators=(",",":"))+"\n")'
+        run: python3 -c 'import json,os; m=json.loads(os.environ["CONFIGURED_MATRIX"]); arm=[i for i in m["include"] if i["runner"]=="macos-15"]; assert len(arm)==1 and any(i["runner"]=="macos-15-intel" for i in m["include"]); [i.__setitem__("runner","ldap-macos") for i in arm]; open(os.environ["GITHUB_OUTPUT"],"a").write("matrix="+json.dumps(m,separators=(",",":"))+"\n")'
 
   native:
     needs: configuration
