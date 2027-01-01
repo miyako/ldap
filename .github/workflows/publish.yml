@@ -47,11 +47,11 @@ jobs:
         run: python -m pip install -r tooling/requirements-workflow.txt
       - name: Validate canonical workflow contract before version mutation
         run: python scripts/workflow_contract.py
-      - name: Compute prefix-free release tag from stable history (including legacy v tags)
+      - name: Bump version in Info.plist and derive release tag
         id: version
         env:
           MODE: ${{ inputs.mode }}
-        run: python scripts/bump_release.py next --mode "$MODE"
+        run: python scripts/bump_info_plist.py --mode "$MODE"
       - name: Synchronize version metadata and stage only validated version changes
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -82,6 +82,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          git add Info.plist || true
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
