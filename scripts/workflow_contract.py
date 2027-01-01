@@ -33,12 +33,13 @@ COMMANDS = {
     "scripts/build_cli.py": 'python scripts/build_cli.py --target "$CLI_TARGET" --language "$CLI_LANGUAGE"',
     "ci_config.py assemble": "python scripts/ci_config.py assemble",
     "ci_config.py download-tool4d": "python scripts/ci_config.py download-tool4d",
-    "bump_release.py next": 'python scripts/bump_release.py next --mode "$MODE"',
+    "bump_info_plist.py": 'python scripts/bump_info_plist.py --mode "$MODE"',
     "bump_release.py apply": 'python scripts/bump_release.py apply --version "$VERSION" --stage',
     "ci_config.py validate": 'python scripts/ci_config.py validate --release --tag "$RELEASE_TAG"',
     "release_ref.py available": 'python scripts/release_ref.py available --repository "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG"',
     "pip install -r tooling/requirements-workflow.txt": "python -m pip install -r tooling/requirements-workflow.txt",
     "git commit": '''
+git add Info.plist || true
 if ! git diff --cached --quiet; then
   git config user.name "github-actions[bot]"
   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -286,7 +287,7 @@ def validate(root=ROOT):
             and len(guard_commands) == 2 and guard_commands[0][0] == "echo"
             and guard_commands[1] == ["exit", "1"], "Publish requires a fail-closed main guard")
     order = [command(version, needle)[0] for needle in (
-        "scripts/workflow_contract.py", "bump_release.py next", "bump_release.py apply",
+        "scripts/workflow_contract.py", "bump_info_plist.py", "bump_release.py apply",
         "ci_config.py validate", "release_ref.py available", "sign_release.py", "git commit")]
     require(order == sorted(order), "release preparation order changed")
     require('--stage' in command(version, "bump_release.py apply")[1]["run"], "stage only validated version changes")
@@ -296,7 +297,7 @@ def validate(root=ROOT):
         "source_sha": "${{ steps.commit.outputs.sha }}", "release_tag": "${{ steps.version.outputs.tag }}",
         "apple_signing": "${{ steps.signing_policy.outputs.apple_signing }}"},
         "version outputs must identify the accepted SHA/tag/policy")
-    require(command(version, "bump_release.py next")[1].get("env", {}).get("MODE") == "${{ inputs.mode }}"
+    require(command(version, "bump_info_plist.py")[1].get("env", {}).get("MODE") == "${{ inputs.mode }}"
             and command(version, "bump_release.py apply")[1].get("env", {}).get("VERSION") == "${{ steps.version.outputs.version }}",
             "version calculation must consume the semantic selector")
     compile_job = publish["jobs"]["compile"]

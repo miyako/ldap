@@ -509,6 +509,11 @@ python3 scripts/test_4d.py --tool4d /path/to/tool4d \
   --component build/release-test/REPOSITORY.4dbase
 ```
 
+For tool4d 20.8, the compiled-package host check stages an exact-byte runtime
+view of the archived `.4DZ`, `Resources/`, and `Libraries/` adjacent in
+`Components/`. The helper verifies file inventories and bytes; the release ZIP
+and verification inventory remain strictly `Contents/`.
+
 The driver runs real `Compile project` for `x86_64_generic` and
 `arm64_macOS_lib`, requiring a **fresh successful JSON result**. Errors or absent
 results fail even when tool4d exits zero. It cleans generated DerivedData before
@@ -669,8 +674,8 @@ are cleaned on success or failure. Windows Authenticode is not implemented.
 The release stage source-tests, compiles, packages and tests the unsigned
 component before signing, then unpacks the **final ZIP** and requires actual
 compiled-host acceptance again. Both ZIP levels retain explicit nested
-directories, executable modes, source stripping and external Libraries;
-the `.4dbase` does not gain an application `Contents/` layout. The DMG is the
+directories, executable modes, source stripping and Libraries/Resources under
+`Contents/`, including `Contents/Info.plist`. The DMG is the
 notarized/stapled container; bare executables and the ZIP itself are not stapled.
 Signing timestamps/notarization are not bit-for-bit reproducibility promises.
 

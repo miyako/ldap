@@ -21,7 +21,7 @@ class CompilerTests(unittest.TestCase):
         config = json.loads((ROOT / "template.json").read_text())
         config["initialized"] = True
         (self.root / "template.json").write_text(json.dumps(config))
-        for name in ("package.json", "LICENSE"):
+        for name in ("package.json", "LICENSE", "Info.plist"):
             shutil.copy2(ROOT / name, self.root / name)
         self.name = config["repository"]
         self.feature_class = config.get("feature_class", "Greeting")
