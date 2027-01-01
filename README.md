@@ -509,6 +509,11 @@ python3 scripts/test_4d.py --tool4d /path/to/tool4d \
   --component build/release-test/REPOSITORY.4dbase
 ```
 
+For tool4d 20.8, the compiled-package host check stages an exact-byte runtime
+view of the archived `.4DZ`, `Resources/`, and `Libraries/` adjacent in
+`Components/`. The helper verifies file inventories and bytes; the release ZIP
+and verification inventory remain strictly `Contents/`.
+
 The driver runs real `Compile project` for `x86_64_generic` and
 `arm64_macOS_lib`, requiring a **fresh successful JSON result**. Errors or absent
 results fail even when tool4d exits zero. It cleans generated DerivedData before
